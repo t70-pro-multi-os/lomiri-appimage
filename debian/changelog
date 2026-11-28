@@ -1,0 +1,6 @@
+t70pro-appimage (0.1) unstable; urgency=medium
+
+  * App list entries for AppImages in ~/Applications and ~/Downloads, read
+    without running them; t70-appimage-run.
+
+ -- lexia lim <limlexia@gmail.com>  Sat, 28 Nov 2026 22:45:00 +0900

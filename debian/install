@@ -1,0 +1,3 @@
+usr/bin/t70-appimage-run
+usr/libexec/t70-appimage/integrate
+usr/lib/systemd/user/t70-appimage-integrate.service

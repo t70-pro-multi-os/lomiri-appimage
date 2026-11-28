@@ -1,0 +1,1 @@
+usr/lib/systemd/user/t70-appimage-integrate.service usr/lib/systemd/user/graphical-session.target.wants/t70-appimage-integrate.service

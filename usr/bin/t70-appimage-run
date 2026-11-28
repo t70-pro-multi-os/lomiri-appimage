@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs an AppImage from the app list (t70-appimage-integrate's entries):
+#   t70-appimage-run <file.AppImage> [arguments...]
+# A downloaded AppImage is not executable yet; one of the user's own files is
+# made so first, as tapping a newly installed app just works on Android.
+set -eu
+[ $# -ge 1 ] || { echo "usage: t70-appimage-run <file.AppImage> [arguments...]" >&2; exit 2; }
+file=$1
+shift
+[ -f "$file" ] || { echo "t70-appimage-run: no such AppImage: $file" >&2; exit 1; }
+if [ ! -x "$file" ] && [ -O "$file" ]; then
+    chmod u+x -- "$file"
+fi
+# The AppImage's own runtime mounts it with FUSE (libfuse2, fusermount3).
+export APPIMAGE_SILENT_INSTALL=1
+exec "$file" "$@"
