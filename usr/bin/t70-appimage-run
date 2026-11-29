@@ -1,11 +1,22 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Runs an AppImage from the app list (t70-appimage-integrate's entries):
-#   t70-appimage-run <file.AppImage> [arguments...]
+#   t70-appimage-run [--chromium] <file.AppImage> [arguments...]
 # A downloaded AppImage is not executable yet; one of the user's own files is
 # made so first, as tapping a newly installed app just works on Android.
+#
+# --chromium marks a Chromium-based AppImage (an Electron app). Chromium
+# picks X11 unless XDG_SESSION_TYPE is wayland, which Lomiri does not set,
+# and X11 clients get no on-screen keyboard: it is started as a Wayland
+# client with the Wayland input method (text-input) instead, unless the
+# arguments already choose a platform.
 set -eu
-[ $# -ge 1 ] || { echo "usage: t70-appimage-run <file.AppImage> [arguments...]" >&2; exit 2; }
+chromium=
+if [ "${1:-}" = --chromium ]; then
+    chromium=1
+    shift
+fi
+[ $# -ge 1 ] || { echo "usage: t70-appimage-run [--chromium] <file.AppImage> [arguments...]" >&2; exit 2; }
 file=$1
 shift
 [ -f "$file" ] || { echo "t70-appimage-run: no such AppImage: $file" >&2; exit 1; }
@@ -14,4 +25,10 @@ if [ ! -x "$file" ] && [ -O "$file" ]; then
 fi
 # The AppImage's own runtime mounts it with FUSE (libfuse2, fusermount3).
 export APPIMAGE_SILENT_INSTALL=1
+if [ -n "$chromium" ]; then
+    case " $* " in
+        *" --ozone-platform="*|*" --ozone-platform "*) ;;
+        *) set -- --ozone-platform=wayland --enable-wayland-ime "$@" ;;
+    esac
+fi
 exec "$file" "$@"

@@ -8,7 +8,9 @@ AppImage's squashfs without running anything (unsquashfs at the offset after
 the ELF runtime) and writes ~/.local/share/applications/t70-appimage-<id>.desktop,
 which runs the file through t70-appimage-run. An entry goes when its file
 goes. AppImages for another architecture (x86_64 ones on this arm64 tablet)
-get no entry; the reason is logged.
+get no entry; the reason is logged. Chromium-based AppImages (Electron apps)
+are marked so that t70-appimage-run starts them as Wayland clients with the
+input method, as X11 clients they get no on-screen keyboard.
 
   integrate            watch (the session service)
   integrate --once     one pass, then exit
@@ -33,6 +35,11 @@ APPS = os.path.join(DATA, "applications")
 ICONS = os.path.join(DATA, "t70-appimage", "icons")
 PREFIX = "t70-appimage-"
 KEY = "X-T70-AppImage"
+# Bumped when entries change shape, so that older ones are written again.
+FORMAT_KEY = "X-T70-AppImage-Format"
+FORMAT = "2"
+# Files only Chromium, and so Electron, ships.
+CHROMIUM_FILES = {"chrome-sandbox", "v8_context_snapshot.bin", "chrome_100_percent.pak"}
 RUN = "/usr/bin/t70-appimage-run"
 # ELF e_machine of this machine.
 MACHINES = {"aarch64": 0xB7, "x86_64": 0x3E, "armv7l": 0x28, "i686": 0x03}
@@ -75,6 +82,28 @@ def inspect(path):
 def unsquash(path, offset, dest, patterns):
     subprocess.run(["unsquashfs", "-q", "-n", "-f", "-o", str(offset), "-d", dest, path] + patterns,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+
+
+def is_chromium(path, offset):
+    """Whether the AppImage carries Chromium (an Electron app), from its file
+    list."""
+    try:
+        listing = subprocess.run(["unsquashfs", "-l", "-o", str(offset), path],
+                                 capture_output=True, text=True, timeout=120).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(os.path.basename(line.strip()) in CHROMIUM_FILES for line in listing.splitlines())
+
+
+def entry_format(target):
+    try:
+        with open(target, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith(FORMAT_KEY + "="):
+                    return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return None
 
 
 def read_entry(root):
@@ -132,8 +161,10 @@ def integrate(path):
         return
     ident = entry_id(path)
     target = os.path.join(APPS, PREFIX + ident + ".desktop")
-    if os.path.exists(target) and os.path.getmtime(target) >= os.path.getmtime(path):
+    if (os.path.exists(target) and os.path.getmtime(target) >= os.path.getmtime(path)
+            and entry_format(target) == FORMAT):
         return
+    chromium = is_chromium(path, offset)
     with tempfile.TemporaryDirectory(prefix="t70-appimage-") as tmp:
         root = os.path.join(tmp, "root")
         unsquash(path, offset, root, ["*.desktop", ".DirIcon", "*.png", "*.svg", "*.xpm"])
@@ -155,15 +186,16 @@ def integrate(path):
                                                                          "StartupWMClass", "MimeType", "Keywords"):
             lines.append("%s=%s" % (k, v))
     lines += ["Icon=" + icon,
-              "Exec=%s %s %%U" % (RUN, desktop_quote(path)),
+              "Exec=%s %s%s %%U" % (RUN, "--chromium " if chromium else "", desktop_quote(path)),
               "Terminal=false",
-              "%s=%s" % (KEY, path)]
+              "%s=%s" % (KEY, path),
+              "%s=%s" % (FORMAT_KEY, FORMAT)]
     os.makedirs(APPS, exist_ok=True)
     tmp_target = target + ".tmp"
     with open(tmp_target, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     os.replace(tmp_target, target)
-    log("%s: entry %s (%s)" % (path, os.path.basename(target), name))
+    log("%s: entry %s (%s%s)" % (path, os.path.basename(target), name, ", Chromium" if chromium else ""))
 
 
 def appimages():

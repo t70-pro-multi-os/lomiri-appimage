@@ -1,3 +1,11 @@
+t70pro-appimage (0.2) unstable; urgency=medium
+
+  * Chromium-based AppImages (Electron apps) start as Wayland clients
+    with the Wayland input method, so the on-screen keyboard comes up;
+    entries of older format are written again.
+
+ -- lexia lim <limlexia@gmail.com>  Sun, 29 Nov 2026 12:11:52 +0900
+
 t70pro-appimage (0.1) unstable; urgency=medium
 
   * App list entries for AppImages in ~/Applications and ~/Downloads, read
