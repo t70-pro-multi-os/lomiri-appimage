@@ -10,6 +10,16 @@
 # and X11 clients get no on-screen keyboard: it is started as a Wayland
 # client with the Wayland input method (text-input) instead, unless the
 # arguments already choose a platform.
+#
+# GPU: Chromium's GL through libhybris is unusable in its process (its own
+# TLS block sits where the Android GL libraries keep their thread state), so
+# it draws with SwiftShader on the CPU. ANGLE on Vulkan reaches the Mali GPU
+# through the t70pro-vulkan ICD without that GL state. It is used when
+# /etc/t70pro/chromium-gpu (or ~/.config/t70pro/chromium-gpu, which wins)
+# says "angle-vulkan" and the ICD is installed; "default" or no file leaves
+# Chromium's own choice. When ANGLE's Vulkan backend cannot start, Chromium
+# falls back to SwiftShader by itself. Arguments that already pick a GL or
+# ANGLE backend are left alone.
 set -eu
 chromium=
 if [ "${1:-}" = --chromium ]; then
@@ -30,5 +40,18 @@ if [ -n "$chromium" ]; then
         *" --ozone-platform="*|*" --ozone-platform "*) ;;
         *) set -- --ozone-platform=wayland --enable-wayland-ime "$@" ;;
     esac
+    gpu=default
+    for f in "${XDG_CONFIG_HOME:-$HOME/.config}/t70pro/chromium-gpu" /etc/t70pro/chromium-gpu; do
+        if [ -r "$f" ]; then
+            gpu=$(sed -n '/^[[:space:]]*[^#[:space:]]/{s/[[:space:]]//g;p;q}' "$f")
+            break
+        fi
+    done
+    if [ "$gpu" = angle-vulkan ] && [ -e /usr/share/vulkan/icd.d/t70_mali_wrapper.aarch64.json ]; then
+        case " $* " in
+            *" --use-angle="*|*" --use-gl="*|*" --disable-gpu "*) ;;
+            *) set -- --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan "$@" ;;
+        esac
+    fi
 fi
 exec "$file" "$@"

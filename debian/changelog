@@ -1,3 +1,13 @@
+t70pro-appimage (0.3) unstable; urgency=medium
+
+  * Chromium-based AppImages can draw through ANGLE on the Mali GPU's
+    Vulkan driver (the t70pro-vulkan ICD) instead of SwiftShader:
+    /etc/t70pro/chromium-gpu, or ~/.config/t70pro/chromium-gpu, says
+    "angle-vulkan" or "default" (shipped as "default" until the device
+    test shows ANGLE on Vulkan presenting under Lomiri).
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 00:40:04 +0900
+
 t70pro-appimage (0.2) unstable; urgency=medium
 
   * Chromium-based AppImages (Electron apps) start as Wayland clients
