@@ -1,3 +1,13 @@
+t70pro-appimage (0.4) unstable; urgency=medium
+
+  * t70-appimage-run drops Lomiri's Qt settings (QT_QUICK_CONTROLS_STYLE=Suru,
+    the Lomiri platform theme, file selectors, the Maliit input module):
+    an AppImage's own Qt has none of them, and a Qt Quick Controls app
+    such as LibrePods could not load its window ("module "Suru" is not
+    installed"). Text fields use Qt's Wayland input method instead.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 22:03:52 +0900
+
 t70pro-appimage (0.3) unstable; urgency=medium
 
   * Chromium-based AppImages can draw through ANGLE on the Mali GPU's
