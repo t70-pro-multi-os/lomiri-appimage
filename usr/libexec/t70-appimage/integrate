@@ -12,6 +12,12 @@ get no entry; the reason is logged. Chromium-based AppImages (Electron apps)
 are marked so that t70-appimage-run starts them as Wayland clients with the
 input method, as X11 clients they get no on-screen keyboard.
 
+An AppImage that adds itself to autostart (~/.config/autostart) usually
+writes the path it runs from, /tmp/.mount_<random>/..., which is gone after
+a restart (LibrePods). Such an entry's Exec is rewritten to run the
+AppImage through t70-appimage-run, matched by the program name of the
+AppImage's own desktop entry.
+
   integrate            watch (the session service)
   integrate --once     one pass, then exit
 """
@@ -20,6 +26,7 @@ import configparser
 import hashlib
 import os
 import platform
+import shlex
 import shutil
 import struct
 import subprocess
@@ -37,7 +44,12 @@ PREFIX = "t70-appimage-"
 KEY = "X-T70-AppImage"
 # Bumped when entries change shape, so that older ones are written again.
 FORMAT_KEY = "X-T70-AppImage-Format"
-FORMAT = "2"
+FORMAT = "3"
+# The program name in the AppImage's own Exec, for autostart entries.
+PROGRAM_KEY = "X-T70-AppImage-Program"
+CHROMIUM_KEY = "X-T70-AppImage-Chromium"
+AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart")
+MOUNT_PREFIX = "/tmp/.mount_"
 # Files only Chromium, and so Electron, ships.
 CHROMIUM_FILES = {"chrome-sandbox", "v8_context_snapshot.bin", "chrome_100_percent.pak"}
 RUN = "/usr/bin/t70-appimage-run"
@@ -185,10 +197,17 @@ def integrate(path):
         if k.startswith(("Name[", "Comment[", "GenericName[")) or k in ("Comment", "GenericName", "Categories",
                                                                          "StartupWMClass", "MimeType", "Keywords"):
             lines.append("%s=%s" % (k, v))
+    program = ""
+    try:
+        program = os.path.basename(shlex.split(entry.get("Exec", ""))[0])
+    except (ValueError, IndexError):
+        pass
     lines += ["Icon=" + icon,
               "Exec=%s %s%s %%U" % (RUN, "--chromium " if chromium else "", desktop_quote(path)),
               "Terminal=false",
               "%s=%s" % (KEY, path),
+              "%s=%s" % (PROGRAM_KEY, program),
+              "%s=%s" % (CHROMIUM_KEY, "true" if chromium else "false"),
               "%s=%s" % (FORMAT_KEY, FORMAT)]
     os.makedirs(APPS, exist_ok=True)
     tmp_target = target + ".tmp"
@@ -231,6 +250,84 @@ def prune(present):
         log("removed %s: its AppImage is gone" % name)
 
 
+def known_programs():
+    """{program name: (AppImage path, chromium)} from the app list entries."""
+    known = {}
+    try:
+        names = os.listdir(APPS)
+    except FileNotFoundError:
+        return known
+    for name in names:
+        if not (name.startswith(PREFIX) and name.endswith(".desktop")):
+            continue
+        values = {}
+        try:
+            with open(os.path.join(APPS, name), encoding="utf-8") as f:
+                for line in f:
+                    k, sep, v = line.rstrip("\n").partition("=")
+                    if sep:
+                        values[k] = v
+        except OSError:
+            continue
+        program, path = values.get(PROGRAM_KEY, ""), values.get(KEY, "")
+        if program and path and os.path.isfile(path):
+            known[program] = (path, values.get(CHROMIUM_KEY) == "true")
+    return known
+
+
+def fix_autostart():
+    """Autostart entries that run an AppImage from its temporary mount."""
+    try:
+        names = sorted(os.listdir(AUTOSTART))
+    except FileNotFoundError:
+        return
+    known = None
+    for name in names:
+        if not name.endswith(".desktop"):
+            continue
+        full = os.path.join(AUTOSTART, name)
+        try:
+            with open(full, encoding="utf-8") as f:
+                lines = f.read().split("\n")
+        except (OSError, UnicodeDecodeError):
+            continue
+        changed = False
+        for i, line in enumerate(lines):
+            key = line.split("=", 1)[0]
+            if key not in ("Exec", "TryExec") or MOUNT_PREFIX not in line:
+                continue
+            value = line.split("=", 1)[1]
+            try:
+                words = shlex.split(value)
+            except ValueError:
+                continue
+            if not words or not words[0].startswith(MOUNT_PREFIX):
+                continue
+            if known is None:
+                known = known_programs()
+            program = os.path.basename(words[0])
+            if program not in known:
+                log("%s: runs %s from a temporary AppImage mount, and no AppImage here has that program"
+                    % (full, program))
+                continue
+            path, chromium = known[program]
+            if key == "TryExec":
+                lines[i] = "TryExec=" + RUN
+            else:
+                rest = value.split(None, 1)[1] if len(value.split(None, 1)) > 1 and value.startswith(words[0]) else ""
+                if not value.startswith(words[0]):
+                    rest = " ".join(desktop_quote(w) if " " in w else w for w in words[1:])
+                lines[i] = "Exec=%s %s%s%s" % (RUN, "--chromium " if chromium else "", desktop_quote(path),
+                                               (" " + rest) if rest else "")
+            changed = True
+        if changed:
+            tmp = full + ".t70-tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
+            os.replace(tmp, full)
+            log("%s: autostart runs %s through %s again" % (full, known[program][0], RUN))
+
+
 def scan():
     present = appimages()
     for path in present:
@@ -239,6 +336,10 @@ def scan():
         except Exception as e:  # one bad file must not stop the others
             log("%s: no entry: %s" % (path, e))
     prune(present)
+    try:
+        fix_autostart()
+    except Exception as e:
+        log("autostart: %s" % e)
     return False
 
 
@@ -257,7 +358,8 @@ def main():
         pending[:] = [GLib.timeout_add_seconds(5, scan)]
 
     monitors = []
-    for d in WATCHED:
+    os.makedirs(AUTOSTART, exist_ok=True)
+    for d in WATCHED + [AUTOSTART]:
         if os.path.isdir(d):
             m = Gio.File.new_for_path(d).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
             m.connect("changed", later)

@@ -1,3 +1,12 @@
+t70pro-appimage (0.5) unstable; urgency=medium
+
+  * Autostart entries an AppImage writes with the path of its temporary
+    mount (/tmp/.mount_*), gone after a restart, are rewritten to run the
+    AppImage through t70-appimage-run (LibrePods). The app list entries
+    keep the AppImage's program name for that (format 3).
+
+ -- lexia lim <limlexia@gmail.com>  Tue, 01 Dec 2026 17:17:22 +0900
+
 t70pro-appimage (0.4) unstable; urgency=medium
 
   * t70-appimage-run drops Lomiri's Qt settings (QT_QUICK_CONTROLS_STYLE=Suru,
