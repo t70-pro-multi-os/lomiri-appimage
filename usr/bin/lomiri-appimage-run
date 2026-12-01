@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Runs an AppImage from the app list (t70-appimage-integrate's entries):
-#   t70-appimage-run [--chromium] <file.AppImage> [arguments...]
+# Runs an AppImage from the app list (lomiri-appimage-integrate's entries):
+#   lomiri-appimage-run [--chromium] <file.AppImage> [arguments...]
 # A downloaded AppImage is not executable yet; one of the user's own files is
 # made so first, as tapping a newly installed app just works on Android.
 #
@@ -13,10 +13,10 @@
 #
 # GPU: Chromium's GL through libhybris is unusable in its process (its own
 # TLS block sits where the Android GL libraries keep their thread state), so
-# it draws with SwiftShader on the CPU. ANGLE on Vulkan reaches the Mali GPU
-# through the t70pro-vulkan ICD without that GL state. It is used when
-# /etc/t70pro/chromium-gpu (or ~/.config/t70pro/chromium-gpu, which wins)
-# says "angle-vulkan" and the ICD is installed; "default" or no file leaves
+# it draws with SwiftShader on the CPU. ANGLE on Vulkan reaches the GPU
+# through its Vulkan driver without that GL state. It is used when
+# /etc/lomiri-appimage/chromium-gpu (or ~/.config/lomiri-appimage/chromium-gpu, which wins)
+# says "angle-vulkan"; "default" or no file leaves
 # Chromium's own choice. When ANGLE's Vulkan backend cannot start, Chromium
 # falls back to SwiftShader by itself. Arguments that already pick a GL or
 # ANGLE backend are left alone.
@@ -35,10 +35,10 @@ if [ "${1:-}" = --chromium ]; then
     chromium=1
     shift
 fi
-[ $# -ge 1 ] || { echo "usage: t70-appimage-run [--chromium] <file.AppImage> [arguments...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: lomiri-appimage-run [--chromium] <file.AppImage> [arguments...]" >&2; exit 2; }
 file=$1
 shift
-[ -f "$file" ] || { echo "t70-appimage-run: no such AppImage: $file" >&2; exit 1; }
+[ -f "$file" ] || { echo "lomiri-appimage-run: no such AppImage: $file" >&2; exit 1; }
 if [ ! -x "$file" ] && [ -O "$file" ]; then
     chmod u+x -- "$file"
 fi
@@ -54,13 +54,13 @@ if [ -n "$chromium" ]; then
         *) set -- --ozone-platform=wayland --enable-wayland-ime "$@" ;;
     esac
     gpu=default
-    for f in "${XDG_CONFIG_HOME:-$HOME/.config}/t70pro/chromium-gpu" /etc/t70pro/chromium-gpu; do
+    for f in "${XDG_CONFIG_HOME:-$HOME/.config}/lomiri-appimage/chromium-gpu" /etc/lomiri-appimage/chromium-gpu; do
         if [ -r "$f" ]; then
             gpu=$(sed -n '/^[[:space:]]*[^#[:space:]]/{s/[[:space:]]//g;p;q}' "$f")
             break
         fi
     done
-    if [ "$gpu" = angle-vulkan ] && [ -e /usr/share/vulkan/icd.d/t70_mali_wrapper.aarch64.json ]; then
+    if [ "$gpu" = angle-vulkan ]; then
         case " $* " in
             *" --use-angle="*|*" --use-gl="*|*" --disable-gpu "*) ;;
             *) set -- --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan "$@" ;;

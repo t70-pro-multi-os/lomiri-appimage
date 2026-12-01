@@ -1,4 +1,4 @@
-Source: t70pro-appimage
+Source: lomiri-appimage
 Section: utils
 Priority: optional
 Maintainer: lexia lim <limlexia@gmail.com>
@@ -6,7 +6,7 @@ Build-Depends: debhelper-compat (= 13)
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 
-Package: t70pro-appimage
+Package: lomiri-appimage
 Architecture: all
 Depends: ${misc:Depends}, python3, python3-gi, gir1.2-glib-2.0, squashfs-tools, libfuse2t64, fuse3
 Description: AppImages in the Lomiri app list
@@ -14,4 +14,4 @@ Description: AppImages in the Lomiri app list
  the device's architecture an app list entry, with the name and icon read
  from inside the AppImage without running it, as an app shows up once
  installed on Android. The entry runs the AppImage through
- t70-appimage-run, which first makes the user's own file executable.
+ lomiri-appimage-run, which first makes the user's own file executable.

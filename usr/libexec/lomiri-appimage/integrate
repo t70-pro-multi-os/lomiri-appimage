@@ -5,17 +5,22 @@
 Watches ~/Applications and ~/Downloads. For each type 2 AppImage built for
 this machine's architecture, it reads the desktop entry and the icon from the
 AppImage's squashfs without running anything (unsquashfs at the offset after
-the ELF runtime) and writes ~/.local/share/applications/t70-appimage-<id>.desktop,
-which runs the file through t70-appimage-run. An entry goes when its file
-goes. AppImages for another architecture (x86_64 ones on this arm64 tablet)
+the ELF runtime) and writes ~/.local/share/applications/lomiri-appimage-<id>.desktop,
+which runs the file through lomiri-appimage-run. An entry goes when its file
+goes. AppImages for another architecture (x86_64 ones on an arm64 device)
 get no entry; the reason is logged. Chromium-based AppImages (Electron apps)
-are marked so that t70-appimage-run starts them as Wayland clients with the
+are marked so that lomiri-appimage-run starts them as Wayland clients with the
 input method, as X11 clients they get no on-screen keyboard.
+
+Entries that an earlier version of this integration wrote under another
+name (an X-...-AppImage key, run by a *-appimage-run that is no longer
+installed) are removed with their icons, and autostart entries that ran
+such a runner run this one instead.
 
 An AppImage that adds itself to autostart (~/.config/autostart) usually
 writes the path it runs from, /tmp/.mount_<random>/..., which is gone after
 a restart (LibrePods). Such an entry's Exec is rewritten to run the
-AppImage through t70-appimage-run, matched by the program name of the
+AppImage through lomiri-appimage-run, matched by the program name of the
 AppImage's own desktop entry.
 
   integrate            watch (the session service)
@@ -26,6 +31,7 @@ import configparser
 import hashlib
 import os
 import platform
+import re
 import shlex
 import shutil
 import struct
@@ -39,20 +45,20 @@ HOME = os.path.expanduser("~")
 WATCHED = [os.path.join(HOME, "Applications"), os.path.join(HOME, "Downloads")]
 DATA = GLib.get_user_data_dir()
 APPS = os.path.join(DATA, "applications")
-ICONS = os.path.join(DATA, "t70-appimage", "icons")
-PREFIX = "t70-appimage-"
-KEY = "X-T70-AppImage"
+ICONS = os.path.join(DATA, "lomiri-appimage", "icons")
+PREFIX = "lomiri-appimage-"
+KEY = "X-Lomiri-AppImage"
 # Bumped when entries change shape, so that older ones are written again.
-FORMAT_KEY = "X-T70-AppImage-Format"
+FORMAT_KEY = "X-Lomiri-AppImage-Format"
 FORMAT = "3"
 # The program name in the AppImage's own Exec, for autostart entries.
-PROGRAM_KEY = "X-T70-AppImage-Program"
-CHROMIUM_KEY = "X-T70-AppImage-Chromium"
+PROGRAM_KEY = "X-Lomiri-AppImage-Program"
+CHROMIUM_KEY = "X-Lomiri-AppImage-Chromium"
 AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart")
 MOUNT_PREFIX = "/tmp/.mount_"
 # Files only Chromium, and so Electron, ships.
 CHROMIUM_FILES = {"chrome-sandbox", "v8_context_snapshot.bin", "chrome_100_percent.pak"}
-RUN = "/usr/bin/t70-appimage-run"
+RUN = "/usr/bin/lomiri-appimage-run"
 # ELF e_machine of this machine.
 MACHINES = {"aarch64": 0xB7, "x86_64": 0x3E, "armv7l": 0x28, "i686": 0x03}
 MACHINE = MACHINES.get(platform.machine())
@@ -177,7 +183,7 @@ def integrate(path):
             and entry_format(target) == FORMAT):
         return
     chromium = is_chromium(path, offset)
-    with tempfile.TemporaryDirectory(prefix="t70-appimage-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="lomiri-appimage-") as tmp:
         root = os.path.join(tmp, "root")
         unsquash(path, offset, root, ["*.desktop", ".DirIcon", "*.png", "*.svg", "*.xpm"])
         if not os.path.isdir(root):
@@ -250,6 +256,43 @@ def prune(present):
         log("removed %s: its AppImage is gone" % name)
 
 
+def stale_runner(word):
+    """A runner of an earlier version of this integration that is gone."""
+    return (word != RUN and os.path.basename(word).endswith("-appimage-run")
+            and not os.path.exists(word))
+
+
+def drop_stale_entries():
+    try:
+        names = os.listdir(APPS)
+    except FileNotFoundError:
+        return
+    for name in names:
+        if not name.endswith(".desktop") or name.startswith(PREFIX):
+            continue
+        full = os.path.join(APPS, name)
+        try:
+            with open(full, encoding="utf-8") as f:
+                lines = f.read().split("\n")
+        except (OSError, UnicodeDecodeError):
+            continue
+        marked = any(re.match(r"X-[A-Za-z0-9]+-AppImage=", line) for line in lines)
+        execs = [line.split("=", 1)[1].split() for line in lines if line.startswith("Exec=")]
+        if not (marked and execs and execs[0] and stale_runner(execs[0][0])):
+            continue
+        for line in lines:
+            if line.startswith("Icon=") and os.path.isabs(line[5:]) and os.path.isfile(line[5:]):
+                icon = line[5:]
+                os.remove(icon)
+                for d in (os.path.dirname(icon), os.path.dirname(os.path.dirname(icon))):
+                    try:
+                        os.rmdir(d)
+                    except OSError:
+                        break
+        os.remove(full)
+        log("removed %s: written by an earlier version of this integration" % name)
+
+
 def known_programs():
     """{program name: (AppImage path, chromium)} from the app list entries."""
     known = {}
@@ -294,6 +337,13 @@ def fix_autostart():
         changed = False
         for i, line in enumerate(lines):
             key = line.split("=", 1)[0]
+            if key in ("Exec", "TryExec"):
+                words = line.split("=", 1)[1].split(None, 1)
+                if words and stale_runner(words[0]):
+                    lines[i] = "%s=%s%s" % (key, RUN, (" " + words[1]) if len(words) > 1 else "")
+                    changed = True
+                    program = None
+                    continue
             if key not in ("Exec", "TryExec") or MOUNT_PREFIX not in line:
                 continue
             value = line.split("=", 1)[1]
@@ -321,11 +371,11 @@ def fix_autostart():
                                                (" " + rest) if rest else "")
             changed = True
         if changed:
-            tmp = full + ".t70-tmp"
+            tmp = full + ".lomiri-appimage-tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write("\n".join(lines))
             os.replace(tmp, full)
-            log("%s: autostart runs %s through %s again" % (full, known[program][0], RUN))
+            log("%s: autostart runs through %s again" % (full, RUN))
 
 
 def scan():
@@ -336,6 +386,10 @@ def scan():
         except Exception as e:  # one bad file must not stop the others
             log("%s: no entry: %s" % (path, e))
     prune(present)
+    try:
+        drop_stale_entries()
+    except Exception as e:
+        log("earlier entries: %s" % e)
     try:
         fix_autostart()
     except Exception as e:
